@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>*{box-sizing:border-box}html,body{height:100%;margin:0}</style>
+<title>짝꿍 그림 찾기</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* 레이아웃: 제목, 점수판, 카드판(휴대폰 2열 / 넓은 화면 4열), 다시 시작 */
+:root{
+  --bg:#eef6ff; --ink:#1f2a52; --muted:#5b668c; --panel:#ffffff;
+  --back:#5b6cf0; --back2:#7b8bff; --dot:#ffffff40;
+  --accent:#ff5d7d; --match:#dcf8ea; --match-line:#2fbf84;
+  --font:'Jua','Apple SD Gothic Neo','Malgun Gothic',sans-serif;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font);min-height:100%;
+  padding-block:20px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+main{max-width:680px;margin:0 auto;display:flex;flex-direction:column;gap:14px;text-align:center}
+h1{margin:0;font-size:2rem;font-weight:400}
+p{margin:0}
+.sub{color:var(--muted);font-size:1rem}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.score div{background:var(--panel);border-radius:16px;padding:8px;color:var(--muted);font-size:.95rem}
+.score b{display:block;color:var(--ink);font-size:1.6rem;font-weight:400;font-variant-numeric:tabular-nums}
+.levels{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.levels button{border:2px solid var(--back);border-radius:14px;background:var(--panel);color:var(--back);font-family:inherit;font-size:1.05rem;padding:8px 4px;cursor:pointer;touch-action:manipulation}
+.levels button small{display:block;font-size:.8rem}
+.levels button[aria-pressed="true"]{background:var(--back);color:#fff}
+.levels button:focus-visible{outline:4px solid var(--accent);outline-offset:2px}
+.board{display:grid;grid-template-columns:repeat(var(--cols,2),minmax(0,1fr));gap:10px}
+.card{border:0;padding:0;background:none;cursor:pointer;height:clamp(76px,calc((100vh - 440px)/4),160px);
+  perspective:800px;-webkit-tap-highlight-color:transparent;touch-action:manipulation;border-radius:20px;font-family:inherit}
+.card:focus-visible,.restart:focus-visible{outline:4px solid var(--accent);outline-offset:3px}
+.inner{display:block;position:relative;width:100%;height:100%;transform-style:preserve-3d;transition:transform .35s}
+.face{position:absolute;inset:0;display:grid;place-items:center;border-radius:20px;
+  backface-visibility:hidden;-webkit-backface-visibility:hidden;box-shadow:0 6px 14px #1f2a5226}
+.back{background:radial-gradient(var(--dot) 3px,transparent 4px) 0 0/22px 22px,linear-gradient(145deg,var(--back2),var(--back));color:#fff;font-size:2.6rem}
+.front{background:var(--panel);transform:rotateY(180deg);font-size:var(--emoji,3.8rem);line-height:1;border:4px solid transparent}
+.card.open .inner{transform:rotateY(180deg)}
+.card.done{cursor:default}
+.card.done .front{background:var(--match);border-color:var(--match-line)}
+.message{min-height:3.4em;display:grid;place-content:center;font-size:1.05rem;color:var(--muted)}
+.message.win{background:var(--panel);border:3px solid var(--accent);border-radius:18px;color:var(--ink);font-size:1.2rem;padding:8px;animation:pop .45s ease-out}
+.restart{align-self:center;width:100%;max-width:320px;border:0;border-radius:999px;background:var(--accent);color:#fff;
+  font-family:inherit;font-size:1.25rem;padding:14px;cursor:pointer;box-shadow:0 5px 0 #d63d5e}
+.restart:active{transform:translateY(3px);box-shadow:0 2px 0 #d63d5e}
+@keyframes pop{0%{transform:scale(.8)}70%{transform:scale(1.04)}100%{transform:scale(1)}}
+@media (min-width:600px){.board{grid-template-columns:repeat(4,minmax(0,1fr))}.card{height:var(--wide-height,200px)}.front{font-size:3.8rem}}
+@media (prefers-reduced-motion:reduce){.inner{transition:none}.message.win{animation:none}}
+</style>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jua&display=swap">
+</head>
+<body>
+<main>
+  <header>
+    <h1>짝꿍 그림 찾기</h1>
+    <p class="sub">같은 그림 두 장을 찾아보세요</p>
+  </header>
+  <div class="levels" role="group" aria-label="난이도 선택">
+    <button type="button" data-level="easy" aria-pressed="true">쉬움<small>8장</small></button>
+    <button type="button" data-level="normal" aria-pressed="false">보통<small>12장</small></button>
+    <button type="button" data-level="hard" aria-pressed="false">어려움<small>16장</small></button>
+  </div>
+  <div class="score">
+    <div>시도 횟수<b id="tries">0</b></div>
+    <div>찾은 그림<b id="found">0 / 4</b></div>
+  </div>
+  <div class="board" id="board"></div>
+  <p class="message" id="message" role="status"></p>
+  <button type="button" class="restart" id="restart">다시 시작</button>
+</main>
+<script>
+const PICTURES = [
+  { icon: '🌷', name: '튤립' },
+  { icon: '🍓', name: '딸기' },
+  { icon: '🐰', name: '토끼' },
+  { icon: '🐥', name: '병아리' },
+  { icon: '🌻', name: '해바라기' },
+  { icon: '🍉', name: '수박' },
+  { icon: '🐼', name: '판다' },
+  { icon: '🍇', name: '포도' }
+];
+const LEVELS = {
+  easy:   { pairs: 4, cols: 2, emoji: '3.8rem', wideHeight: '200px' },
+  normal: { pairs: 6, cols: 3, emoji: '3.2rem', wideHeight: '160px' },
+  hard:   { pairs: 8, cols: 4, emoji: '2.6rem', wideHeight: '130px' }
+};
+let level = LEVELS.easy;
+const $ = id => document.getElementById(id);
+let first, locked, tries, found, timer;
+
+function shuffle(list) {
+  for (let i = list.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [list[i], list[j]] = [list[j], list[i]];
+  }
+  return list;
+}
+
+function start() {
+  clearTimeout(timer);            // 뒤집기 대기 중에 다시 시작해도 안전하게
+  first = null; locked = false; tries = 0; found = 0;
+  updateScore();
+  const board = $('board');
+  board.style.setProperty('--cols', level.cols);
+  board.style.setProperty('--emoji', level.emoji);
+  board.style.setProperty('--wide-height', level.wideHeight);
+  $('message').textContent = '카드를 눌러 시작하세요';
+  $('message').classList.remove('win');
+  const chosen = PICTURES.slice(0, level.pairs);
+  board.replaceChildren(...shuffle([...chosen, ...chosen]).map(makeCard));
+}
+
+function makeCard(picture, index) {
+  const card = document.createElement('button');
+  card.type = 'button';
+  card.className = 'card';
+  card.dataset.name = picture.name;
+  card.dataset.number = index + 1;
+  card.setAttribute('aria-label', `${index + 1}번 카드, 뒤집힌 상태`);
+  card.innerHTML = `<span class="inner" aria-hidden="true"><span class="face back">?</span><span class="face front">${picture.icon}</span></span>`;
+  card.addEventListener('click', () => flip(card));
+  return card;
+}
+
+function setOpen(card, open) {
+  card.classList.toggle('open', open);
+  card.setAttribute('aria-label', `${card.dataset.number}번 카드, ${open ? card.dataset.name : '뒤집힌 상태'}`);
+}
+
+function flip(card) {
+  if (locked || card.classList.contains('open')) return;
+  setOpen(card, true);
+  if (!first) { first = card; return; }
+
+  tries++;
+  const other = first;
+  first = null;
+
+  if (other.dataset.name === card.dataset.name) {
+    found++;
+    other.classList.add('done');
+    card.classList.add('done');
+    $('message').textContent = `${card.dataset.name} 짝을 찾았어요!`;
+    if (found === level.pairs) {
+      $('message').textContent = `🎉 축하해요! ${tries}번 만에 모두 찾았어요 🎉`;
+      $('message').classList.add('win');
+    }
+  } else {
+    locked = true;
+    $('message').textContent = '아쉬워요, 위치를 기억해 두세요';
+    timer = setTimeout(() => {
+      setOpen(other, false);
+      setOpen(card, false);
+      locked = false;
+    }, 1000);
+  }
+  updateScore();
+}
+
+function updateScore() {
+  $('tries').textContent = tries;
+  $('found').textContent = `${found} / ${level.pairs}`;
+}
+
+document.querySelectorAll('.levels button').forEach(button => {
+  button.addEventListener('click', () => {
+    level = LEVELS[button.dataset.level];
+    document.querySelectorAll('.levels button').forEach(b => b.setAttribute('aria-pressed', b === button));
+    start();                      // 난이도를 바꾸면 새 게임
+  });
+});
+$('restart').addEventListener('click', start);
+start();
+</script>
+</body>
+</html>
